@@ -1,0 +1,12 @@
+{
+  "name": "roulette-world-war",
+  "version": "1.1.0",
+  "private": true,
+  "description": "룰렛 세계전쟁 — 2인용 월드 배틀 로얄 룰렛 보드게임 (정적 프론트 + Vercel Serverless API + Supabase)",
+  "engines": {
+    "node": "26.x"
+  },
+  "scripts": {
+    "dev": "python3 -m http.server 8080"
+  }
+}
