@@ -152,6 +152,7 @@
   var MAX_SLICES = 8;
   var WHEEL2_MIN_PCT = 0.05;
   var WHEEL2_MAX_PCT = 0.95;
+  var MAX_RETRIES = 3;
   var MAX_NAME_LEN = 12;
   var ROOM_CODE_LEN = 4;
   var ROOM_CODE_RE = /^[0-9]{4}$/;
@@ -160,6 +161,24 @@
   function hasOwn(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); }
 
   function clone(obj) { return JSON.parse(JSON.stringify(obj)); }
+
+  function clampRetries(v) {
+    var n = (typeof v === 'number' && isFinite(v)) ? Math.floor(v) : 0;
+    if (n < 0) n = 0;
+    if (n > MAX_RETRIES) n = MAX_RETRIES;
+    return n;
+  }
+
+  /** 재도전 기회 상태 정규화 — retriesLeft 가 없는 구버전 방은 0/0 으로 취급합니다. */
+  function normalizeRetries(raw) {
+    var r = (raw && typeof raw === 'object') ? raw : {};
+    return { p1: clampRetries(r.p1), p2: clampRetries(r.p2) };
+  }
+
+  /** 새 대전의 재도전 기회 초기값 (각 플레이어 MAX_RETRIES 회) */
+  function createRetries() {
+    return { p1: MAX_RETRIES, p2: MAX_RETRIES };
+  }
 
   function normName(raw, fallback) {
     var s = (raw === null || raw === undefined) ? '' : String(raw);
@@ -476,6 +495,7 @@
       },
       ownerByCountry: createInitialOwners(mapKey),
       ownerMeta: meta,
+      retriesLeft: createRetries(),
       turn: 1,
       currentOwnerId: c1,
       turnCount: 0,
@@ -537,15 +557,107 @@
     transferred.forEach(function (cid) { nextOwners[cid] = winnerId; });
 
     var after = ownerStats(nextOwners);
-    var winnerAfterSpin = after[winnerId] ? after[winnerId].count : 0;
     var remaining = Object.keys(after);
     var p1Id = state.players.p1.countryId, p2Id = state.players.p2.countryId;
-    var p1Alive = !!(p1Id && after[p1Id]);
-    var p2Alive = !!(p2Id && after[p2Id]);
+    var prevAttackerSlot = 0;
+    if (attackerId === p1Id) prevAttackerSlot = 1;
+    else if (attackerId === p2Id) prevAttackerSlot = 2;
+
+    var nextPlayers = {
+      p1: { name: state.players.p1.name, countryId: p1Id },
+      p2: { name: state.players.p2.name, countryId: p2Id }
+    };
+    var nextMeta = {};
+    Object.keys(state.ownerMeta || {}).forEach(function (k) {
+      var m = state.ownerMeta[k] || {};
+      nextMeta[k] = { seat: m.seat, name: m.name };
+    });
+    var nextRetries = normalizeRetries(state.retriesLeft);
     var elimBefore = Array.isArray(state.eliminated) ? state.eliminated.slice() : [];
     var eliminatedNow = [];
-    if (p1Id && !after[p1Id] && elimBefore.indexOf(1) < 0) { elimBefore.push(1); eliminatedNow.push(1); }
-    if (p2Id && !after[p2Id] && elimBefore.indexOf(2) < 0) { elimBefore.push(2); eliminatedNow.push(2); }
+    var revivedNow = [];
+
+    function pickRandom(list) {
+      if (!list || !list.length) return null;
+      var idx = Math.floor(rand() * list.length);
+      if (!(idx >= 0)) idx = 0;
+      if (idx >= list.length) idx = list.length - 1;
+      return list[idx];
+    }
+
+    // 탈락 판정보다 먼저: 재도전 기회가 남아 있으면 새 나라로 즉시 부활
+    ['p1', 'p2'].forEach(function (pKey) {
+      var slot = pKey === 'p1' ? 1 : 2;
+      var oldId = nextPlayers[pKey].countryId;
+      if (!oldId || after[oldId] || elimBefore.indexOf(slot) >= 0) return;
+      if (nextRetries[pKey] > 0) {
+        var otherKey = pKey === 'p1' ? 'p2' : 'p1';
+        var otherId = nextPlayers[otherKey].countryId;
+        var newCountryId = null;
+        var source = null;
+
+        // 1순위: 살아 있는 중립 제국(두 플레이어 소유가 아닌 제국) 중 영토가 가장 작은 제국
+        var neutralIds = Object.keys(after).filter(function (oid) {
+          return oid !== nextPlayers.p1.countryId && oid !== nextPlayers.p2.countryId;
+        });
+        if (neutralIds.length) {
+          var minCount = Infinity;
+          neutralIds.forEach(function (oid) {
+            if (after[oid].count < minCount) minCount = after[oid].count;
+          });
+          var smallest = neutralIds.filter(function (oid) { return after[oid].count === minCount; });
+          smallest.sort();
+          newCountryId = pickRandom(smallest);
+          source = 'neutral';
+        } else if (otherId && after[otherId] && after[otherId].count >= 2) {
+          // 2순위: 중립 제국 없이 상대가 지도 전체(≥2칸)를 차지 → 상대 영토 1칸을 분리해 복구
+          var otherTerritories = after[otherId].territories.filter(function (cid) { return cid !== otherId; });
+          if (oldId && oldId !== otherId && nextOwners[oldId] === otherId) {
+            newCountryId = oldId;
+          } else {
+            otherTerritories.sort();
+            newCountryId = pickRandom(otherTerritories);
+          }
+          if (newCountryId) {
+            nextOwners[newCountryId] = newCountryId;
+            source = 'split';
+          }
+        }
+
+        if (newCountryId) {
+          nextRetries[pKey] -= 1;
+          nextPlayers[pKey].countryId = newCountryId;
+          if (oldId !== newCountryId && nextMeta[oldId] && nextMeta[oldId].seat === slot) {
+            delete nextMeta[oldId];
+          }
+          nextMeta[newCountryId] = { seat: slot, name: nextPlayers[pKey].name };
+          revivedNow.push({
+            slot: slot,
+            name: nextPlayers[pKey].name,
+            oldCountryId: oldId,
+            newCountryId: newCountryId,
+            retriesLeft: nextRetries[pKey],
+            source: source
+          });
+          after = ownerStats(nextOwners);
+          remaining = Object.keys(after);
+          return;
+        }
+      }
+      if (elimBefore.indexOf(slot) < 0) {
+        elimBefore.push(slot);
+        eliminatedNow.push(slot);
+      }
+    });
+
+    p1Id = nextPlayers.p1.countryId;
+    p2Id = nextPlayers.p2.countryId;
+    after = ownerStats(nextOwners);
+    remaining = Object.keys(after);
+    var p1Alive = !!(p1Id && after[p1Id]);
+    var p2Alive = !!(p2Id && after[p2Id]);
+    var winnerAfterSpin = after[winnerId] ? after[winnerId].count : 0;
+    var loserAfterSpin = after[loserId] ? after[loserId].count : 0;
 
     var t = typeof now === 'number' ? now : Date.now();
     var nextPhase = 'playing';
@@ -580,13 +692,19 @@
         nextCurrent = null;
       } else if (alive.length === 1) {
         nextTurn = alive[0];
-        nextCurrent = state.players['p' + nextTurn].countryId;
+        nextCurrent = nextPlayers['p' + nextTurn].countryId;
       } else {
         nextTurn = (state.turn === 1) ? 2 : 1;
-        nextCurrent = state.players['p' + nextTurn].countryId;
+        nextCurrent = nextPlayers['p' + nextTurn].countryId;
       }
     } else {
-      nextCurrent = pickLocalNext(remaining, state, rand);
+      // 로컬: 방금 공격한 좌석 기준으로 교대하되, 부활로 countryId 가 바뀌어도 차례가 유지되게
+      var pickState = {
+        players: nextPlayers,
+        currentOwnerId: prevAttackerSlot === 1 ? nextPlayers.p1.countryId
+          : (prevAttackerSlot === 2 ? nextPlayers.p2.countryId : null)
+      };
+      nextCurrent = pickLocalNext(remaining, pickState, rand);
     }
 
     var turnCount = (state.turnCount || 0) + 1;
@@ -611,25 +729,28 @@
       winnerBefore: stats[winnerId].count,
       winnerAfter: winnerAfterSpin,
       loserBefore: stats[loserId].count,
-      loserAfter: after[loserId] ? after[loserId].count : 0,
+      loserAfter: loserAfterSpin,
       loserEliminated: !after[loserId],
-      eliminated: elimBefore,          // 누적 탈락 좌석
-      eliminatedNow: eliminatedNow,    // 이번 스핀에서 새로 탈락한 좌석
+      eliminated: elimBefore,          // 누적 진짜 탈락 좌석
+      eliminatedNow: eliminatedNow,    // 이번 스핀에서 새로 진짜 탈락한 좌석
+      revivedNow: revivedNow,          // 이번 스핀에서 재도전으로 부활한 좌석
+      retriesLeft: { p1: nextRetries.p1, p2: nextRetries.p2 },
       turn: nextTurn,                  // online: 다음 차례 좌석(1|2|null)
       currentOwnerId: nextCurrent,     // 다음 공격 제국 ID
       finished: nextPhase === 'finished',
       winnerSlot: winnerSlot,
       winnerNationId: winnerNation,
       neutralSimSpins: neutralSimSpins,
-      // 두 사람 모두 탈락해 중립 전쟁을 시뮬레이션한 경우에만: 시뮬레이션 후 최종 지도 소유 상태
-      finalOwners: neutralSimSpins > 0 ? nextOwners : null
+      // 두 사람 모두 탈락해 중립 전쟁을 시뮬레이션했거나 부활로 지도 소유가 바뀐 경우: 최종 지도 소유 상태
+      finalOwners: (neutralSimSpins > 0 || revivedNow.length > 0) ? nextOwners : null
     };
 
     var nextState = {
       mapKey: state.mapKey,
-      players: state.players,
+      players: nextPlayers,
       ownerByCountry: nextOwners,
-      ownerMeta: state.ownerMeta || {},
+      ownerMeta: nextMeta,
+      retriesLeft: { p1: nextRetries.p1, p2: nextRetries.p2 },
       turn: nextTurn,
       currentOwnerId: nextCurrent,
       turnCount: turnCount,
@@ -699,7 +820,10 @@
     MAX_SLICES: MAX_SLICES,
     WHEEL2_MIN_PCT: WHEEL2_MIN_PCT,
     WHEEL2_MAX_PCT: WHEEL2_MAX_PCT,
+    MAX_RETRIES: MAX_RETRIES,
     MAX_NAME_LEN: MAX_NAME_LEN,
+    normalizeRetries: normalizeRetries,
+    createRetries: createRetries,
     clone: clone,
     normName: normName,
     normRoomCode: normRoomCode,

@@ -157,7 +157,12 @@
     .country-path.selected-p2 { stroke: #7f1d1d; stroke-width: 2.0; }
     .country-path.attacker-pulse { stroke: #facc15; stroke-width: 2.4; animation: battlePulse 0.65s infinite alternate; }
     .country-path.defender-pulse { stroke: #ef4444; stroke-width: 2.4; animation: battlePulse 0.55s infinite alternate; }
+    .country-path.revive-pulse { stroke: #f59e0b; stroke-width: 2.8; animation: revivePulse 0.55s infinite alternate; }
     @keyframes battlePulse { from { filter: brightness(1); } to { filter: brightness(1.3); } }
+    @keyframes revivePulse {
+      from { filter: brightness(1.12) drop-shadow(0 0 0 rgba(250, 204, 21, 0)); }
+      to { filter: brightness(1.45) drop-shadow(0 0 6px rgba(250, 204, 21, 0.95)); }
+    }
     @keyframes shakeMap {
       0%, 100% { transform: translate(0, 0); }
       20% { transform: translate(-5px, 2px); }
@@ -189,6 +194,19 @@
       border-radius: 14px; padding: 6px 16px; font-size: 1.2rem; white-space: nowrap;
       box-shadow: 0 8px 20px rgba(0,0,0,0.35);
     }
+    .revive-banner {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 25;
+      width: min(92%, 440px); background: linear-gradient(180deg, #fff7ed, #fef08a);
+      border: 3px solid #1e293b; border-radius: 18px; padding: 14px 16px;
+      box-shadow: 0 10px 0 #1e293b, 0 18px 30px rgba(0,0,0,0.25);
+      display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+      animation: revivePop 0.28s ease-out;
+    }
+    .revive-banner-title { font-size: 1.15rem; color: #9a3412; line-height: 1.35; white-space: pre-line; }
+    @keyframes revivePop {
+      from { transform: translate(-50%, -46%) scale(0.86); opacity: 0; }
+      to { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+    }
 
     /* Game Status Bar */
     .status-row { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 10px; }
@@ -203,6 +221,7 @@
     .dot.p2 { background: #ef4444; }
     .status-name { font-size: 1.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .status-sub { font-size: 12px; font-weight: 700; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .status-retries { font-size: 11.5px; font-weight: 900; color: #334155; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .status-right { text-align: right; flex-shrink: 0; }
     .status-pct { font-size: 1.55rem; line-height: 1; }
     .status-cnt { font-size: 12px; font-weight: 900; color: #475569; }
@@ -371,7 +390,7 @@
                 <span class="font-jua" style="color:#1d4ed8;">🔵 파랑팀 (P1)</span>
                 <button id="btnPickP1OnMap" type="button" class="pick-tag p1 active">지도 클릭</button>
               </div>
-              <input id="p1NameInput" type="text" maxlength="10" value="박인수" class="text-input" />
+              <input id="p1NameInput" type="text" maxlength="10" value="플레이어 1" class="text-input" />
               <select id="p1CountrySelect" class="text-input"></select>
             </div>
             <div class="player-box p2">
@@ -379,11 +398,12 @@
                 <span class="font-jua" style="color:#dc2626;">🔴 빨강팀 (P2)</span>
                 <button id="btnPickP2OnMap" type="button" class="pick-tag p2">지도 클릭</button>
               </div>
-              <input id="p2NameInput" type="text" maxlength="10" value="박지훈" class="text-input" />
+              <input id="p2NameInput" type="text" maxlength="10" value="플레이어 2" class="text-input" />
               <select id="p2CountrySelect" class="text-input"></select>
             </div>
           </div>
           <p class="hint">아래 실제 세계지도를 클릭해 P1(파랑팀) 또는 P2(빨강팀) 시작 나라를 바로 고를 수 있어요!</p>
+          <p class="hint" style="color:#9a3412;">🔄 탈락할 경우 각 플레이어에게 재도전 기회 3번이 주어집니다 (새 나라로 부활!)</p>
           <button id="btnStartGame" type="button" class="cartoon-btn bg-start font-jua">⚔️ 세계전쟁 시작하기!</button>
         </div>
       </div>
@@ -401,8 +421,9 @@
           <div class="status-left">
             <span class="dot p1"></span>
             <div style="min-width:0;">
-              <div class="font-jua status-name" style="color:#1e40af;" id="p1DisplayName">박인수</div>
+              <div class="font-jua status-name" style="color:#1e40af;" id="p1DisplayName">플레이어 1</div>
               <div class="status-sub" id="p1DisplayCountry">대한민국</div>
+              <div class="status-retries" id="p1Retries">❤️❤️❤️ 3/3</div>
             </div>
           </div>
           <div class="status-right">
@@ -417,7 +438,7 @@
             <span id="remainingBadge" class="font-jua pill-green">남은 제국 0개</span>
             <span id="onlineBadge" class="font-jua pill-blue hidden">🌐 온라인</span>
           </div>
-          <div id="activeTurnText" class="turn-text">박인수님 차례!</div>
+          <div id="activeTurnText" class="turn-text">플레이어 1님 차례!</div>
           <div class="btn-row">
             <button id="btnSpinTrigger" type="button" class="cartoon-btn bg-spin font-jua">🎯 룰렛 돌리기!</button>
             <button id="btnAutoWar" type="button" class="cartoon-btn btn-sm bg-sky font-jua" style="white-space:nowrap;">⚡ 자동전쟁</button>
@@ -428,8 +449,9 @@
           <div class="status-left">
             <span class="dot p2"></span>
             <div style="min-width:0;">
-              <div class="font-jua status-name" style="color:#b91c1c;" id="p2DisplayName">박지훈</div>
+              <div class="font-jua status-name" style="color:#b91c1c;" id="p2DisplayName">플레이어 2</div>
               <div class="status-sub" id="p2DisplayCountry">일본</div>
+              <div class="status-retries" id="p2Retries">❤️❤️❤️ 3/3</div>
             </div>
           </div>
           <div class="status-right">
@@ -443,13 +465,17 @@
         <svg id="gameMapSvg" viewBox="0 0 1000 520" class="map-svg"></svg>
         <div id="mapTooltip" class="map-tooltip hidden"></div>
         <div id="clashBanner" class="clash-banner font-jua hidden">⚔️ KOR vs JPN 전쟁!</div>
+        <div id="reviveBanner" class="revive-banner font-jua hidden">
+          <div id="reviveBannerTitle" class="revive-banner-title"></div>
+          <button id="btnReviveOk" type="button" class="cartoon-btn btn-sm bg-amber font-jua">확인!</button>
+        </div>
         <div class="map-badge"><span id="gameMapBadge">🌍 세계 지도 · Natural Earth</span></div>
       </div>
 
       <div class="cartoon-card log-card">
         <div class="log-head">
           <span class="font-jua" style="font-size:1.05rem;">📜 전황 로그</span>
-          <span style="font-size:11.5px;font-weight:700;color:#64748b;">※ 마지막 단 1개국(1개 제국)만 남을 때까지 계속됩니다</span>
+          <span style="font-size:11.5px;font-weight:700;color:#64748b;">※ 탈락 시 재도전 3회 · 마지막 단 1개국(1개 제국)만 남을 때까지 계속됩니다</span>
         </div>
         <div id="logTicker" class="log-scroll"></div>
       </div>
@@ -486,7 +512,7 @@
     <div class="cartoon-card modal-box" style="background:linear-gradient(180deg,#fffbeb,#ffffff);">
       <div style="font-size:3.5rem;">👑</div>
       <h2 class="font-jua" style="font-size:1.9rem;">세계 통일 대성공!</h2>
-      <div id="victoryWinnerText" class="font-jua" style="font-size:1.45rem;color:#1d4ed8;">박인수 (대한민국) 우승!</div>
+      <div id="victoryWinnerText" class="font-jua" style="font-size:1.45rem;color:#1d4ed8;">플레이어 1 (대한민국) 우승!</div>
       <div class="stats-grid">
         <div class="stat-cell"><div class="lbl">최종 영토</div><div id="vicPercent" class="font-jua val" style="color:#d97706;">100%</div></div>
         <div class="stat-cell"><div class="lbl">총 턴 수</div><div id="vicTurns" class="font-jua val" style="color:#0284c7;">0턴</div></div>
@@ -593,6 +619,9 @@
       let activeRaf = null;
       let battleToken = 0;             // 늦게 끝난 애니메이션이 화면을 덮어쓰지 않도록 하는 토큰
       let lastBattlePair = null;
+      let revivePulseIds = new Set();
+      let revivePulseTimer = null;
+      let reviveBannerTimer = null;
       let matchMode = 'local';         // 'local' | 'online'
 
       const Net = {
@@ -614,6 +643,8 @@
       const mapContainer = $('mapContainer');
       const mapTooltip = $('mapTooltip');
       const clashBanner = $('clashBanner');
+      const reviveBanner = $('reviveBanner');
+      const reviveBannerTitle = $('reviveBannerTitle');
       const onlineBadge = $('onlineBadge');
 
       const modeLocalBtn = $('modeLocalBtn');
@@ -673,6 +704,90 @@
         d.textContent = msg;
         logTicker.prepend(d);
         while (logTicker.children.length > 50) logTicker.removeChild(logTicker.lastChild);
+      }
+
+      function maxRetriesValue() { return Core.MAX_RETRIES || 3; }
+
+      function retryLine(n) {
+        const max = maxRetriesValue();
+        const left = Math.max(0, Math.min(max, typeof n === 'number' && isFinite(n) ? Math.floor(n) : 0));
+        const used = max - left;
+        const hearts = '❤️'.repeat(left) + '🤍'.repeat(used);
+        return left <= 0 ? `${hearts} 0/${max} · 소진` : `${hearts} ${left}/${max}`;
+      }
+
+      function hideReviveBanner() {
+        clearTimeout(reviveBannerTimer);
+        reviveBannerTimer = null;
+        reviveBanner.classList.add('hidden');
+      }
+
+      function showReviveBanner(revived) {
+        if (!revived || !revived.length) return;
+        clearTimeout(reviveBannerTimer);
+        const max = maxRetriesValue();
+        reviveBannerTitle.textContent = revived.map(r => {
+          const cn = (countryById.get(r.newCountryId) || {}).name || r.newCountryId;
+          return `🔄 ${r.name} 재도전! 새 나라: ${cn} · 남은 기회 ${r.retriesLeft}/${max}`;
+        }).join('\n');
+        reviveBanner.classList.remove('hidden');
+        reviveBannerTimer = setTimeout(() => {
+          reviveBanner.classList.add('hidden');
+          reviveBannerTimer = null;
+        }, 5200);
+      }
+
+      function clearRevivePulse() {
+        clearTimeout(revivePulseTimer);
+        revivePulseTimer = null;
+        revivePulseIds = new Set();
+      }
+
+      function pulseReviveOwners(ownerIds) {
+        clearRevivePulse();
+        const ids = (ownerIds || []).filter(Boolean);
+        if (!ids.length) return;
+        revivePulseIds = new Set(ids);
+        revivePulseTimer = setTimeout(() => {
+          revivePulseIds = new Set();
+          revivePulseTimer = null;
+          if (gameScreen && !gameScreen.classList.contains('hidden')) renderMapSvg(gameMapSvg, false);
+        }, 3600);
+      }
+
+      function applyRevivalOwnerInfo(revived) {
+        (revived || []).forEach(r => {
+          if (r.oldCountryId && r.oldCountryId !== r.newCountryId) {
+            const co = countryById.get(r.oldCountryId);
+            if (co) {
+              ownerInfo.set(co.id, {
+                id: co.id, name: co.name, code: co.code,
+                color: co.neutralColor, isHuman: false, seat: null
+              });
+            }
+          }
+          const nc = countryById.get(r.newCountryId);
+          if (nc) {
+            ownerInfo.set(nc.id, {
+              id: nc.id,
+              name: `${r.name} (${nc.name})`,
+              code: nc.code,
+              color: r.slot === 1 ? P1_COLOR : P2_COLOR,
+              isHuman: true,
+              seat: r.slot
+            });
+          }
+        });
+      }
+
+      function refreshOwnerInfoFromGame(g) {
+        if (!g || !g.players || !g.players.p1 || !g.players.p2) return;
+        setupOwnerInfo(
+          g.players.p1.name || '플레이어 1',
+          g.players.p2.name || '플레이어 2',
+          g.players.p1.countryId,
+          g.players.p2.countryId
+        );
       }
 
       function escapeHtml(s) {
@@ -843,6 +958,7 @@
               if (oid === lastBattlePair.attackerOwnerId) cls += ' attacker-pulse';
               else if (oid === lastBattlePair.defenderOwnerId) cls += ' defender-pulse';
             }
+            if (revivePulseIds.has(oid)) cls += ' revive-pulse';
           }
 
           p.setAttribute('fill', fill);
@@ -975,6 +1091,10 @@
         $('p2DisplayCountry').textContent = ((countryById.get(p2Id) || {}).name || 'P2') + (p2Owned === 0 ? ' (탈락)' : '');
         $('p2Percent').textContent = ((p2Owned / total) * 100).toFixed(1) + '%';
         $('p2Count').textContent = p2Owned + '개국';
+
+        const retries = Core.normalizeRetries(g.retriesLeft);
+        $('p1Retries').textContent = retryLine(retries.p1);
+        $('p2Retries').textContent = retryLine(retries.p2);
 
         const playing = g.phase === 'playing';
         const turnNo = Math.max(1, (g.turnCount || 0) + (playing ? 1 : 0));
@@ -1171,6 +1291,8 @@
         const fast = !!opts.fast;
         const myToken = ++battleToken;
         busyRoulette = true;
+        hideReviveBanner();
+        clearRevivePulse();
         updateStatusUI();
 
         const attName = (ownerInfo.get(ev.attackerId) || {}).name || ownerCode(ev.attackerId);
@@ -1249,6 +1371,14 @@
 
         // ---- 지도에 결과 반영
         ev.transferred.forEach(cid => { displayOwners[cid] = ev.winnerId; });
+        const revivedNow = Array.isArray(ev.revivedNow) ? ev.revivedNow : [];
+        if (revivedNow.length) {
+          applyRevivalOwnerInfo(revivedNow);
+          if (!ev.finalOwners) {
+            const gg = gameObj();
+            if (gg && gg.ownerByCountry) displayOwners = Object.assign({}, gg.ownerByCountry);
+          }
+        }
         if (ev.finalOwners) displayOwners = Object.assign({}, ev.finalOwners);
         lastBattlePair = null;
         clashBanner.classList.add('hidden');
@@ -1256,6 +1386,20 @@
         busyRoulette = false;
 
         addLog(`TURN ${ev.seq}: ${attCode} vs ${tgtCode} → 🏆 ${winName} 승리! (${loseName} 합병 · ${ev.winnerId === ev.attackerId ? '공격 성공' : '방어 성공'})`);
+        revivedNow.forEach(r => {
+          const cn = (countryById.get(r.newCountryId) || {}).name || r.newCountryId;
+          addLog(`🔄 TURN ${ev.seq}: ${r.name} 탈락 위기 → 재도전! (${cn}로 부활 · 남은 기회 ${r.retriesLeft}/${maxRetriesValue()})`);
+        });
+        if (revivedNow.length) {
+          const max = maxRetriesValue();
+          const toastText = revivedNow.map(r => {
+            const cn = (countryById.get(r.newCountryId) || {}).name || r.newCountryId;
+            return `🔄 ${r.name} 재도전! 새 나라: ${cn} · 남은 기회 ${r.retriesLeft}/${max}`;
+          }).join(' / ');
+          showToast(toastText);
+          showReviveBanner(revivedNow);
+          pulseReviveOwners(revivedNow.map(r => r.newCountryId));
+        }
         (ev.eliminatedNow || []).forEach(slot => {
           const g = gameObj();
           const nm = g && g.players && g.players['p' + slot] ? g.players['p' + slot].name : ('플레이어 ' + slot);
@@ -1278,8 +1422,8 @@
         AudioFX.unlock();
         stopAutoWar();
         matchMode = 'local';
-        const p1Name = (p1NameInput.value || '').trim() || '박인수';
-        const p2Name = (p2NameInput.value || '').trim() || '박지훈';
+        const p1Name = (p1NameInput.value || '').trim() || '플레이어 1';
+        const p2Name = (p2NameInput.value || '').trim() || '플레이어 2';
         setupOwnerInfo(p1Name, p2Name, p1StartId, p2StartId);
         localGame = Core.createState(currentMapKey,
           { name: p1Name, countryId: p1StartId },
@@ -1289,6 +1433,8 @@
         gameStarted = true;
         gameOver = false;
         lastBattlePair = null;
+        clearRevivePulse();
+        hideReviveBanner();
 
         lobbyScreen.classList.add('hidden');
         gameScreen.classList.remove('hidden');
@@ -1298,7 +1444,7 @@
         rouletteModal.classList.remove('open');
 
         logTicker.innerHTML = '';
-        addLog(`⚔️ 세계전쟁 개막! 총 ${countries.length}개국이 최후의 1개국이 될 때까지 싸웁니다!`);
+        addLog(`⚔️ 세계전쟁 개막! 총 ${countries.length}개국이 최후의 1개국이 될 때까지 싸웁니다! (탈락 시 재도전 3회!)`);
         updateStatusUI();
         renderMapSvg(gameMapSvg, false);
       }
@@ -1659,7 +1805,7 @@
         if (Net.actionBusy) return;
         AudioFX.unlock();
         matchMode = 'online';
-        const name = (p1NameInput.value || '').trim() || '박인수';
+        const name = (p1NameInput.value || '').trim() || '플레이어 1';
         const countryId = (p1StartId && countryById.has(p1StartId)) ? p1StartId : Core.defaultStarts(currentMapKey)[0];
         Net.actionBusy = true;
         const r = await postRoom({ action: 'create', mapKey: currentMapKey, playerName: name, countryId: countryId }, 9000);
@@ -1685,7 +1831,7 @@
         matchMode = 'online';
         const code = (roomCodeInput.value || '').replace(/\D/g, '');
         if (code.length !== 4) { showToast('방 코드는 숫자 4자리예요. 예: 1234'); return; }
-        const name = (p2NameInput.value || '').trim() || '박지훈';
+        const name = (p2NameInput.value || '').trim() || '플레이어 2';
         Net.actionBusy = true;
         const r = await postRoom({ action: 'join', code: code, playerName: name, countryId: null }, 9000);
         Net.actionBusy = false;
@@ -1801,6 +1947,8 @@
         gameStarted = true;
         gameOver = room.phase === 'finished';
         lastBattlePair = null;
+        clearRevivePulse();
+        hideReviveBanner();
 
         lobbyScreen.classList.add('hidden');
         gameScreen.classList.remove('hidden');
@@ -1811,7 +1959,7 @@
         onlineBadge.textContent = `🌐 온라인 · 방 ${room.code}`;
         onlineBadge.classList.remove('hidden');
         logTicker.innerHTML = '';
-        addLog(`🌐 온라인 대전 시작! 방 ${room.code} · ${room.players.p1.name} vs ${room.players.p2.name}`);
+        addLog(`🌐 온라인 대전 시작! 방 ${room.code} · ${room.players.p1.name} vs ${room.players.p2.name} · 탈락 시 재도전 3회`);
         updateStatusUI();
         renderMapSvg(gameMapSvg, false);
         if (room.phase === 'finished') showVictory();
@@ -1857,6 +2005,9 @@
         displayOwners = Object.assign({}, room.ownerByCountry);
         Net.appliedSeq = room.eventSeq || 0;
         Net.enqueuedSeq = room.eventSeq || 0;
+        clearRevivePulse();
+        hideReviveBanner();
+        refreshOwnerInfoFromGame(room);
         addLog(`🔄 전황 동기화 (TURN ${room.turnCount || 0})`);
         updateStatusUI();
         renderMapSvg(gameMapSvg, false);
@@ -1975,6 +2126,8 @@
         btnBackLobby.classList.add('hidden');
         onlineBadge.classList.add('hidden');
         lastBattlePair = null;
+        clearRevivePulse();
+        hideReviveBanner();
         if (currentMapKey) renderMapSvg(lobbyMapSvg, true);
       }
 
@@ -2145,6 +2298,7 @@
       $('btnCloseRoulette').addEventListener('click', () => {
         if (!busyRoulette && !Net.animating) rouletteModal.classList.remove('open');
       });
+      $('btnReviveOk').addEventListener('click', hideReviveBanner);
       $('btnSoundToggle').addEventListener('click', e => {
         AudioFX.unlock();
         AudioFX.enabled = !AudioFX.enabled;
